@@ -1,5 +1,5 @@
 const { HostClient } = require("./host-client.js");
-const { NanQuotaProvider } = require("./nan-quota-provider.js");
+const { NanUsageProvider } = require("./nan-usage-provider.js");
 const { UsageService } = require("./usage-service.js");
 const { normalizeSettings } = require("./settings.js");
 const { presentUsage } = require("./presentation.js");
@@ -10,19 +10,6 @@ const AUTOMATIC_POLL_INTERVAL_MS = 5 * 60 * 1000;
 
 function credentialsChanged(current, next) {
   return current.nanApiKey !== next.nanApiKey;
-}
-
-function sameModels(left, right) {
-  if (!Array.isArray(left) || !Array.isArray(right)) return left === right;
-  if (left.length !== right.length) return false;
-  for (let index = 0; index < left.length; index += 1) {
-    if (left[index] !== right[index]) return false;
-  }
-  return true;
-}
-
-function settingsChanged(current, next) {
-  return credentialsChanged(current, next) || !sameModels(current.selectedModels, next.selectedModels);
 }
 
 function shouldPoll(action) {
@@ -51,7 +38,7 @@ function start() {
   const contexts = new Map();
   const host = new HostClient();
   const service = new UsageService(
-    (settings) => new NanQuotaProvider(settings.nanApiKey),
+    (settings) => new NanUsageProvider(settings.nanApiKey),
   );
   let pollTimer;
 
@@ -80,7 +67,6 @@ function start() {
     const action = contexts.get(message.context) || { active: true, revision: 0 };
     const settings = normalizeSettings({ ...action.settings, ...message.param });
     const credentials = Boolean(action.settings && credentialsChanged(action.settings, settings));
-    const changed = Boolean(action.settings && settingsChanged(action.settings, settings));
     if (isNew || credentials) {
       action.revision += 1;
       action.nextPollAt = undefined;
@@ -88,20 +74,15 @@ function start() {
     }
     action.settings = settings;
     contexts.set(message.context, action);
+    // The api key is the only setting, so every settings change is a
+    // credentials change: it bumps the revision and triggers a fresh refresh.
     if (refreshImmediately && (isNew || credentials) && !action.refreshing) refresh(message.context);
-    // A display-only change re-renders from the cached status: no network request, no revision
-    // bump. A model-selection change moves no data, so it redraws from the last result instead of
-    // asking the provider again. It is skipped while a refresh is still running, because refresh()
-    // already shows the loading icon and the completion renders with the newest action.settings
-    // anyway.
-    else if (refreshImmediately && changed && !credentials && !action.refreshing)
-      applyView(message.context, action);
     ensurePolling();
   }
 
   function applyView(context, action) {
     if (!action?.status || !action.active) return;
-    const view = presentUsage(action.status, action.settings);
+    const view = presentUsage(action.status);
     const image = createUsageImage(view);
     if (image) host.setBaseDataIcon(context, image);
     else host.setStateIcon(context, view.state);
@@ -175,7 +156,5 @@ module.exports = {
   credentialsChanged,
   finishRefresh,
   isRefreshCurrent,
-  sameModels,
-  settingsChanged,
   shouldPoll,
 };

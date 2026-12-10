@@ -1,6 +1,6 @@
 # NaN Usage for Ulanzi D200
 
-Displays the consumed token quota for up to three nan.builders subscription models on a 196×196 D200 key. A key press refreshes immediately; active configured keys also refresh every five minutes.
+Displays the credits your nan.builders subscription has consumed, on a 196×196 D200 key: a header with the percentage of the billing period's credit allowance you have used, the three models that have consumed the most credits in the period with their share percentage, a consumption bar and their credit figures, and the reset day with the credits you have left. A key press refreshes immediately; active configured keys also refresh every five minutes.
 
 **Author:** Santiago Pérez
 
@@ -11,21 +11,22 @@ Displays the consumed token quota for up to three nan.builders subscription mode
 3. Import `com.ulanzi.nanusage.ulanziPlugin/package/com.ulanzi.nanusage.ulanziPlugin.zip` into UlanziStudio.
 4. Add **NaN Usage** to a D200 key.
 5. Enter a NaN API key in the Property Inspector password field.
-6. Select up to three models, or leave the selection empty to show the top three models by consumption.
 
-The key requires Ulanzi D200 hardware and Ulanzi Studio 2.1.4 or later. It reads quota data from `GET https://cloud-api.nan.builders/api/usage/quota` with the configured API key sent as a Bearer token.
+The key requires Ulanzi D200 hardware and Ulanzi Studio 2.1.4 or later. It reads usage from the documented `GET https://api.nan.builders/v1/usage` endpoint with the configured API key sent as a Bearer token.
 
 ## Display
 
-The key shows up to three models. Each row shows the model name on its own line, and the bar and the percentage underneath it both show how much of that model's quota has been used. The last line of the key shows the day the quota resets. Checked models render in the order listed by the Property Inspector; if fewer than three models are checked, the remaining rows are filled automatically from the models with the highest token consumption.
+The header shows the percentage of the billing period's credit allowance you have used (`NaN - 30%`). The three models that have consumed the most credits in the period follow, each as the model name with its share of the period's consumption right-aligned on that line (`63%`), a consumption bar sized by that share and the credits it has used underneath (`2647`). The bar and the share use a three-band colour scale: green up to 50%, amber from 51% to 80% and red from 81% to 100%. The last line shows the day the credits reset and the credits you have left (`RESET DEC 12 - 9808`).
 
-A warning background is used when any displayed model reaches 10% remaining quota or below. Compact states cover a missing API key, authentication and permission errors, rate limiting, timeout, network failure, malformed responses, and unavailable quota data. Press the key to retry.
+The three rows are chosen automatically from the period's consumption: the models with the largest share, in descending order. The Property Inspector only stores the API key.
+
+A warning background is used when 10% or less of the allowance is left. Compact states cover a missing API key, a frozen subscription, an unavailable credit balance, authentication and permission errors, rate limiting, timeout, network failure, malformed responses, and unavailable data. Press the key to retry.
 
 ## Security and API caveats
 
-`cloud-api.nan.builders/api/usage/quota` is an undocumented internal NaN endpoint and may change or disappear without notice. Response normalization is isolated so endpoint changes degrade to an unavailable state instead of crashing the key.
+The plugin reads the documented `GET https://api.nan.builders/v1/usage` endpoint, which is stable. The per-model `credits.model_limits[]` block inside its response is an undocumented extension, and the normalizer treats it defensively: when it is missing or yields no usable model, the plugin falls back to the response's per-model totals for the billing period.
 
-The API key is stored by UlanziStudio with the host-managed per-key settings; this plugin cannot guarantee that host storage is encrypted. The Property Inspector masks the input. The runtime sends the key only to `cloud-api.nan.builders` in the `Authorization` header. The API key is never logged and is never shipped in `dist/` or `package/`.
+The API key is stored by UlanziStudio with the host-managed per-key settings; this plugin cannot guarantee that host storage is encrypted. The Property Inspector masks the input. The runtime sends the key only to `api.nan.builders` in the `Authorization` header. The API key is never logged and is never shipped in `dist/` or `package/`.
 
 ## Development commands
 
@@ -37,7 +38,7 @@ The API key is stored by UlanziStudio with the host-managed per-key settings; th
 
 ## Package ZIP install flow
 
-After `npm run package`, open UlanziStudio and import `com.ulanzi.nanusage.ulanziPlugin/package/com.ulanzi.nanusage.ulanziPlugin.zip`. Add **NaN Usage** to a D200 key, configure the API key and optional model selection in the Property Inspector, then press the key to force an immediate refresh.
+After `npm run package`, open UlanziStudio and import `com.ulanzi.nanusage.ulanziPlugin/package/com.ulanzi.nanusage.ulanziPlugin.zip`. Add **NaN Usage** to a D200 key, configure the API key in the Property Inspector, then press the key to force an immediate refresh.
 
 ## License
 

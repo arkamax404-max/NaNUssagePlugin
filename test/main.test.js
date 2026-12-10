@@ -7,24 +7,25 @@ const {
   credentialsChanged,
   finishRefresh,
   isRefreshCurrent,
-  sameModels,
-  settingsChanged,
   shouldPoll,
 } = require("../src/plugin/main.js");
 
-const MODELS = ["deepseek-v4-flash", "glm5.3-flash", "mimo-v2.5"];
-
-test("polls the quota endpoint every five minutes", () => {
+test("polls the usage endpoint every five minutes", () => {
   assert.equal(AUTOMATIC_POLL_INTERVAL_MS, 300000);
   assert.equal(AUTOMATIC_POLL_INTERVAL_MS, 5 * 60 * 1000);
 });
 
 test("requires the module without starting the host", () => {
   assert.equal(typeof beginRefresh, "function");
+  assert.equal(typeof canApplyRefreshResult, "function");
   assert.equal(typeof credentialsChanged, "function");
-  assert.equal(typeof sameModels, "function");
-  assert.equal(typeof settingsChanged, "function");
+  assert.equal(typeof finishRefresh, "function");
+  assert.equal(typeof isRefreshCurrent, "function");
   assert.equal(typeof shouldPoll, "function");
+  // selectedModels disappeared with the automatic top three, and with it the
+  // model-comparison helpers.
+  assert.equal("sameModels" in require("../src/plugin/main.js"), false);
+  assert.equal("settingsChanged" in require("../src/plugin/main.js"), false);
 });
 
 test("detects a changed api key", () => {
@@ -34,40 +35,8 @@ test("detects a changed api key", () => {
   assert.equal(credentialsChanged({ nanApiKey: "same" }, { nanApiKey: "same" }), false);
 });
 
-test("treats a model-selection change as a settings change", () => {
-  const base = { nanApiKey: "key", selectedModels: MODELS };
-
-  assert.equal(settingsChanged(base, { ...base, selectedModels: ["glm5.2"] }), true);
-  assert.equal(settingsChanged(base, { ...base, selectedModels: [...MODELS].reverse() }), true);
-  assert.equal(settingsChanged(base, { ...base, selectedModels: [...MODELS, "glm5.2"] }), true);
-  assert.equal(settingsChanged(base, { ...base, selectedModels: MODELS.slice(1) }), true);
-});
-
-test("detects a changed api key through settingsChanged", () => {
-  const base = { nanApiKey: "key", selectedModels: MODELS };
-
-  assert.equal(settingsChanged(base, { ...base, nanApiKey: "other" }), true);
-  assert.equal(settingsChanged(base, { ...base }), false);
-});
-
-test("treats an equal model list as unchanged even in a distinct array", () => {
-  const current = { nanApiKey: "key", selectedModels: MODELS };
-  const next = { nanApiKey: "key", selectedModels: ["deepseek-v4-flash", "glm5.3-flash", "mimo-v2.5"] };
-
-  assert.notEqual(current.selectedModels, next.selectedModels);
-  assert.equal(settingsChanged(current, next), false);
-  assert.equal(settingsChanged(current, { ...current, selectedModels: [] }), true);
-});
-
-test("handles a non-array model list on either side", () => {
-  const list = { nanApiKey: "key", selectedModels: MODELS };
-
-  assert.equal(settingsChanged({ nanApiKey: "key" }, { nanApiKey: "key" }), false);
-  assert.equal(settingsChanged(list, { nanApiKey: "key", selectedModels: undefined }), true);
-  assert.equal(settingsChanged({ nanApiKey: "key", selectedModels: undefined }, list), true);
-  assert.equal(settingsChanged({ nanApiKey: "key", selectedModels: "glm5.3" }, { nanApiKey: "key", selectedModels: "glm5.3" }), false);
-  assert.equal(settingsChanged({ nanApiKey: "key", selectedModels: "glm5.3" }, { nanApiKey: "key", selectedModels: "glm5.2" }), true);
-  assert.equal(settingsChanged({ nanApiKey: "key", selectedModels: null }, { nanApiKey: "key", selectedModels: [] }), true);
+test("ignores a settings object that still carries selectedModels", () => {
+  assert.equal(credentialsChanged({ nanApiKey: "same" }, { nanApiKey: "same", selectedModels: ["glm5.3"] }), false);
 });
 
 test("polls only an active action that carries an api key", () => {
@@ -87,7 +56,7 @@ test("rejects a stringified active flag and a missing action", () => {
 });
 
 test("snapshots the revision and settings when a refresh begins", () => {
-  const action = { active: true, revision: 4, settings: { nanApiKey: "key", selectedModels: MODELS } };
+  const action = { active: true, revision: 4, settings: { nanApiKey: "key" } };
   const snapshot = beginRefresh(action);
 
   assert.equal(action.refreshing, true);
@@ -147,30 +116,4 @@ test("clears the refreshing flag and tolerates a missing action", () => {
   assert.equal(action.refreshing, false);
   assert.equal(finishRefresh(undefined), undefined);
   assert.equal(finishRefresh(null), undefined);
-});
-
-test("compares model lists by length, order and value", () => {
-  assert.equal(sameModels([], []), true);
-  assert.equal(sameModels(MODELS, MODELS), true);
-  assert.equal(sameModels(["glm5.2", "glm5.3"], ["glm5.2", "glm5.3"]), true);
-  assert.equal(sameModels(MODELS, [...MODELS]), true);
-});
-
-test("treats a reordered or resized model list as different", () => {
-  assert.equal(sameModels(["glm5.2", "glm5.3"], ["glm5.3", "glm5.2"]), false);
-  assert.equal(sameModels(MODELS, MODELS.slice(1)), false);
-  assert.equal(sameModels(MODELS, [...MODELS, "glm5.2"]), false);
-  assert.equal(sameModels(["glm5.2"], ["glm5.3"]), false);
-});
-
-test("compares a non-array model value by identity", () => {
-  assert.equal(sameModels(undefined, undefined), true);
-  assert.equal(sameModels(null, null), true);
-  assert.equal(sameModels("glm5.3", "glm5.3"), true);
-  assert.equal(sameModels("glm5.3", "glm5.2"), false);
-  assert.equal(sameModels(undefined, []), false);
-  assert.equal(sameModels([], undefined), false);
-  assert.equal(sameModels(null, "glm5.3"), false);
-  assert.equal(sameModels(["glm5.3"], "glm5.3"), false);
-  assert.equal(sameModels({ length: 1, 0: "glm5.3" }, ["glm5.3"]), false);
 });

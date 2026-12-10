@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const { MODEL_LABELS } = require("../src/plugin/presentation.js");
+const renderer = require("../src/plugin/usage-image-renderer.js");
 const {
   BACKGROUNDS,
   BAR_HEIGHT,
@@ -12,7 +13,7 @@ const {
   estimateTextWidth,
   fitFontSize,
   FOOTER_Y,
-  HEADER_TEXT,
+  HEADER_SIZE,
   MESSAGE_Y,
   PANEL_FILLS,
   PANEL_HEIGHT,
@@ -22,22 +23,19 @@ const {
   PANEL_Y,
   ROW_LABEL_SIZE,
   ROW_LABEL_X,
+  ROW_PERCENT_SIZE,
   ROW_VALUE_BASELINE,
   ROW_VALUE_SIZE,
   ROW_VALUE_X,
+  SHARE_FILLS,
   TEXT_MAX_WIDTH,
-} = require("../src/plugin/usage-image-renderer.js");
+} = renderer;
 
 const DATA_URI_PREFIX = "data:image/svg+xml;base64,";
 // The bar starts at ROW_LABEL_X and the value is end-anchored at ROW_VALUE_X, so
 // the room left after the bar and a 12px breathing gap is the value's budget.
 const VALUE_MAX_WIDTH = ROW_VALUE_X - ROW_LABEL_X - BAR_WIDTH - 12;
 
-// The renderer keeps HEADER_SIZE internal (it is not part of the frozen export
-// list), so the test pins the design size here on purpose: the width budget has
-// to be asserted at the size the header is drawn at, not at whatever size
-// auto-fit happened to produce, or a longer header would shrink silently.
-const HEADER_SIZE = 22;
 // Glyph envelope ratios from the design document's vertical fit section: a
 // bold Arial glyph reaches 0.75em above and 0.22em below its baseline.
 const ASCENT_RATIO = 0.75;
@@ -139,28 +137,32 @@ function single(svg, hook, value) {
   return found[0];
 }
 
-function row(modelId, label, percent, consumedPercent, remainingPercent) {
-  return { modelId, label, percent, consumedPercent, remainingPercent };
+function row(modelId, label, percent, credits, sharePercent) {
+  return { modelId, label, percent, credits, sharePercent };
 }
 
 function usageView(rows, extra = {}) {
-  return { state: 1, rows, message: null, footer: "", ...extra };
+  return { state: 1, header: "NaN - 30%", rows, message: null, footer: "", ...extra };
 }
 
 const THREE_ROWS = [
-  row("deepseek-v4-flash", "deepseek v4", 8, 8.1, 91.9),
-  row("glm5.3-flash", "glm5.3 flash", 1, 1.3, 98.7),
-  row("mimo-v2.5", "mimo 2.5", 1, 1.3, 98.7),
+  row("deepseek-v4-pro", "deepseek pro", 63, 2647.2, 2647.2 / 4192.2 * 100),
+  row("glm5.3-flash", "glm5.3 flash", 22, 933.5, 933.5 / 4192.2 * 100),
+  row("deepseek-v4-flash", "deepseek v4", 14, 603.7, 603.7 / 4192.2 * 100),
 ];
 
 test("keeps the frozen renderer constants", () => {
   assert.equal(CANVAS_SIZE, 196);
   assert.equal(TEXT_MAX_WIDTH, 168);
-  assert.equal(HEADER_TEXT, "NaN - USED");
+  assert.equal(HEADER_SIZE, 22);
+  assert.equal(renderer.HEADER_TEXT, undefined, "HEADER_TEXT is replaced by the dynamic view.header");
   assert.equal(ROW_LABEL_SIZE, 20);
   assert.equal(ROW_LABEL_X, 14);
   assert.equal(ROW_VALUE_X, 182);
   assert.equal(ROW_VALUE_SIZE, 22);
+  assert.equal(ROW_PERCENT_SIZE, 18);
+  assert.deepEqual(SHARE_FILLS, { green: "#3fb950", amber: "#d29922", red: "#f85149" });
+  assert.equal(Object.isFrozen(SHARE_FILLS), true);
   assert.equal(BAR_OFFSET, 26);
   assert.equal(BAR_HEIGHT, 12);
   assert.equal(BAR_WIDTH, 99);
@@ -184,16 +186,15 @@ test("keeps the frozen panel geometry", () => {
   assert.deepEqual(PANEL_Y.map((y) => y + 17), [52, 99, 146]);
 });
 
-test("keeps a twelve pixel clearance between the widest value and the narrowed bar", () => {
-  const widest = estimateTextWidth("100%", ROW_VALUE_SIZE);
-  assert.ok(Math.abs(widest - 56.254) < 1e-9);
-  const valueLeftEdge = ROW_VALUE_X - widest;
-  assert.ok(Math.abs(valueLeftEdge - 125.746) < 1e-9);
-  const barRightEdge = ROW_LABEL_X + BAR_WIDTH;
-  assert.equal(barRightEdge, 113);
-  assert.ok(Math.abs(valueLeftEdge - barRightEdge - 12.746) < 1e-9);
-  assert.ok(barRightEdge + widest <= ROW_VALUE_X - 12);
-  assert.equal(VALUE_MAX_WIDTH, 57);
+test("auto-fits a 14000 credit value below the row value size", () => {
+  const natural = estimateTextWidth("14000", ROW_VALUE_SIZE);
+  assert.ok(Math.abs(natural - 61.16) < 1e-9);
+  assert.ok(natural > VALUE_MAX_WIDTH, "14000 must not fit at the design size");
+
+  const size = fitFontSize("14000", ROW_VALUE_SIZE, VALUE_MAX_WIDTH);
+  assert.ok(size < ROW_VALUE_SIZE);
+  assert.ok(Math.abs(size - 20.5) < 1e-9);
+  assert.ok(estimateTextWidth("14000", size) <= VALUE_MAX_WIDTH);
 });
 
 test("returns null for a missing view or a state without a background", () => {
@@ -214,22 +215,22 @@ test("encodes the svg as a base64 data uri with the frozen canvas", () => {
 test("uses the background colour of each state", () => {
   assert.equal(decode(createUsageImage(usageView(THREE_ROWS))).includes('fill="#0d1117"'), true);
   assert.equal(
-    decode(createUsageImage({ state: 2, rows: THREE_ROWS, message: null, footer: "" })).includes('fill="#3b2600"'),
+    decode(createUsageImage({ state: 2, header: "NaN - 30%", rows: THREE_ROWS, message: null, footer: "" })).includes('fill="#3b2600"'),
     true,
   );
   assert.equal(
-    decode(createUsageImage({ state: 3, rows: [], message: "NO QUOTA", footer: "" })).includes('fill="#341216"'),
+    decode(createUsageImage({ state: 3, header: "", rows: [], message: "NO QUOTA", footer: "" })).includes('fill="#341216"'),
     true,
   );
 });
 
-test("draws the plugin and metric header only when there are rows", () => {
-  const svg = decode(createUsageImage(usageView(THREE_ROWS, { footer: "RESET SEP 30" })));
+test("draws view.header only when there are rows and the header is a non-empty string", () => {
+  const svg = decode(createUsageImage(usageView(THREE_ROWS, { footer: "RESET DEC 12 - 9808" })));
   const header = single(svg, "data-header");
   const footer = single(svg, "data-footer");
 
   assert.equal(header.tag, "text");
-  assert.equal(header.text, "NaN - USED");
+  assert.equal(header.text, "NaN - 30%");
   assert.equal(header.attributes["font-size"], String(HEADER_SIZE));
   assert.equal(header.attributes["font-family"], "Arial, sans-serif");
   assert.equal(header.attributes["font-weight"], "700");
@@ -243,37 +244,33 @@ test("draws the plugin and metric header only when there are rows", () => {
   assert.equal(header.attributes["text-anchor"], footer.attributes["text-anchor"]);
   assert.notEqual(header.attributes.y, footer.attributes.y);
 
+  for (const headerValue of ["", undefined, null, 42]) {
+    const withoutHeader = decode(createUsageImage(usageView(THREE_ROWS, { header: headerValue })));
+    assert.equal(withoutHeader.includes("data-header"), false, `header = ${headerValue}`);
+  }
+
   for (const view of [
-    { state: 3, rows: [], message: "NO QUOTA", footer: "" },
-    { state: 3, rows: [], message: "NO QUOTA", footer: "RESET SEP 30" },
+    { state: 3, header: "NaN - 30%", rows: [], message: "NO QUOTA", footer: "" },
+    { state: 3, header: "NaN - 30%", rows: [], message: "NO QUOTA", footer: "RESET DEC 12 - 9808" },
   ]) {
     assert.equal(decode(createUsageImage(view)).includes("data-header"), false);
   }
 });
 
-test("spells the header with one plain hyphen between single spaces", () => {
-  assert.equal(HEADER_TEXT, "NaN - USED");
-  assert.deepEqual(HEADER_TEXT.split(" - "), ["NaN", "USED"]);
-  assert.equal(HEADER_TEXT.match(/-/g).length, 1);
-  for (const separator of ["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u2212", "_", "/", "|"]) {
-    assert.equal(HEADER_TEXT.includes(separator), false, `${separator} is not the frozen separator`);
-  }
-  assert.equal(HEADER_TEXT, HEADER_TEXT.trim());
-});
-
 test("measures the header inside the safe width at its design size", () => {
-  const width = estimateTextWidth(HEADER_TEXT, HEADER_SIZE);
-  assert.ok(Math.abs(width - 124.674) < 1e-9);
+  const headerText = "NaN - 30%";
+  const width = estimateTextWidth(headerText, HEADER_SIZE);
+  assert.ok(Math.abs(width - 107.58) < 1e-9);
   assert.ok(width <= TEXT_MAX_WIDTH);
-  assert.ok(Math.abs(TEXT_MAX_WIDTH - width - 43.326) < 1e-9);
 
   const header = single(decode(createUsageImage(usageView(THREE_ROWS))), "data-header");
   assert.equal(header.attributes["font-size"], String(HEADER_SIZE));
   assert.equal(estimateTextWidth(header.text, HEADER_SIZE), width);
 
-  // Negative control: the budget has to bite for a longer header, otherwise a
-  // copy change would silently shrink the header instead of failing the suite.
-  assert.ok(estimateTextWidth(`${HEADER_TEXT} EXTRA`, HEADER_SIZE) > TEXT_MAX_WIDTH);
+  // A longer header shrinks instead of overflowing, and never below the safe width.
+  const shrunk = fitFontSize(`${headerText} EXTRA`, HEADER_SIZE, TEXT_MAX_WIDTH);
+  assert.ok(shrunk < HEADER_SIZE);
+  assert.ok(estimateTextWidth(`${headerText} EXTRA`, shrunk) <= TEXT_MAX_WIDTH);
 });
 
 test("keeps the taller header clear of the first panel", () => {
@@ -295,16 +292,20 @@ test("keeps the taller header clear of the first panel", () => {
   assert.ok(Math.abs(headerBottom - 30.84) < 1e-9);
   assert.equal(panelTop, 35);
   assert.ok(Math.abs(panelTop - headerBottom - 4.16) < 1e-9);
-  assert.equal(labelTop, 37);
+  // Row 0's label now carries a 63% share on its line, so it renders at 19.23px.
+  assert.ok(Math.abs(labelSize - 19.23) < 1e-9);
+  assert.ok(Math.abs(labelTop - 37.5775) < 1e-9);
   assert.ok(headerBottom < panelTop);
   assert.ok(panelTop < labelTop);
 });
 
-test("draws a panel, label, track, fill and value per row", () => {
+test("draws a panel, label, share, track, fill and value per row", () => {
   const svg = decode(createUsageImage(usageView(THREE_ROWS)));
+  const bandColours = [SHARE_FILLS.amber, SHARE_FILLS.green, SHARE_FILLS.green];
   for (let index = 0; index < PANEL_Y.length; index += 1) {
     const panel = single(svg, "data-row-panel", index);
     const label = single(svg, "data-row-label", index);
+    const percent = single(svg, "data-row-percent", index);
     const track = single(svg, "data-row-bar-track", index);
     const fill = single(svg, "data-row-bar-fill", index);
     const value = single(svg, "data-row-value", index);
@@ -326,6 +327,16 @@ test("draws a panel, label, track, fill and value per row", () => {
     assert.equal(label.attributes.fill, "#c9d1d9");
     assert.equal(label.text, THREE_ROWS[index].label);
 
+    // The share sits end-anchored at ROW_VALUE_X on the label's baseline, at its
+    // own size, in the band colour of the row's exact share.
+    assert.equal(percent.tag, "text");
+    assert.equal(percent.attributes.x, String(ROW_VALUE_X));
+    assert.equal(percent.attributes.y, String(panelY + 17));
+    assert.equal(percent.attributes["text-anchor"], "end");
+    assert.equal(percent.attributes["font-size"], String(ROW_PERCENT_SIZE));
+    assert.equal(percent.attributes.fill, bandColours[index]);
+    assert.equal(percent.text, `${THREE_ROWS[index].percent}%`);
+
     assert.equal(track.tag, "rect");
     assert.equal(track.attributes.x, String(ROW_LABEL_X));
     assert.equal(track.attributes.y, String(barY));
@@ -336,16 +347,16 @@ test("draws a panel, label, track, fill and value per row", () => {
     assert.equal(fill.tag, "rect");
     assert.equal(fill.attributes.x, String(ROW_LABEL_X));
     assert.equal(fill.attributes.y, String(barY));
-    assert.equal(fill.attributes.width, String(Number((BAR_WIDTH * THREE_ROWS[index].consumedPercent / 100).toFixed(3))));
+    assert.equal(fill.attributes.width, String(Number((BAR_WIDTH * THREE_ROWS[index].sharePercent / 100).toFixed(3))));
     assert.equal(fill.attributes.height, String(BAR_HEIGHT));
-    assert.equal(fill.attributes.fill, "#58a6ff");
+    assert.equal(fill.attributes.fill, bandColours[index]);
 
     assert.equal(value.tag, "text");
     assert.equal(value.attributes.x, String(ROW_VALUE_X));
     assert.equal(value.attributes.y, String(panelY + 40));
     assert.equal(value.attributes["text-anchor"], "end");
     assert.equal(value.attributes.fill, "#ffffff");
-    assert.equal(value.text, `${THREE_ROWS[index].percent}%`);
+    assert.equal(value.text, String(Math.round(THREE_ROWS[index].credits)));
   }
 
   assert.equal(byHook(svg, "data-row-label", 3).length, 0);
@@ -374,7 +385,7 @@ test("fills the panel from the state and draws none for a state without a fill",
     ["#21262d", "#21262d", "#21262d"],
   );
 
-  const stateTwo = decode(createUsageImage({ state: 2, rows: THREE_ROWS, message: null, footer: "" }));
+  const stateTwo = decode(createUsageImage({ state: 2, header: "NaN - 99%", rows: THREE_ROWS, message: null, footer: "" }));
   assert.deepEqual(
     byHook(stateTwo, "data-row-panel").map((panel) => panel.attributes.fill),
     ["#5a3e00", "#5a3e00", "#5a3e00"],
@@ -383,7 +394,7 @@ test("fills the panel from the state and draws none for a state without a fill",
 
   // State 3 has no fill entry, so even a defensive row list must render no panel
   // at all rather than fill="undefined"; the rows themselves still render.
-  const stateThree = decode(createUsageImage({ state: 3, rows: THREE_ROWS, message: null, footer: "" }));
+  const stateThree = decode(createUsageImage({ state: 3, header: "", rows: THREE_ROWS, message: null, footer: "" }));
   assert.equal(stateThree.includes("data-row-panel"), false);
   assert.equal(stateThree.includes("undefined"), false);
   assert.equal(byHook(stateThree, "data-row-label").length, 3);
@@ -392,10 +403,10 @@ test("fills the panel from the state and draws none for a state without a fill",
 
 test("draws no panel or bar in the unavailable states", () => {
   for (const view of [
-    { state: 3, rows: [], message: "NO QUOTA", footer: "" },
-    { state: 3, rows: [], message: "NO QUOTA", footer: "RESET SEP 30" },
-    { state: 1, rows: [], message: "NO QUOTA", footer: "" },
-    { state: 2, rows: [], message: "NO QUOTA", footer: "" },
+    { state: 3, header: "", rows: [], message: "NO QUOTA", footer: "" },
+    { state: 3, header: "", rows: [], message: "NO QUOTA", footer: "RESET DEC 12 - 9808" },
+    { state: 1, header: "", rows: [], message: "NO QUOTA", footer: "" },
+    { state: 2, header: "", rows: [], message: "NO QUOTA", footer: "" },
   ]) {
     const svg = decode(createUsageImage(view));
     assert.equal(svg.includes("data-row-panel"), false);
@@ -422,7 +433,7 @@ test("thickens the bar to twelve pixels inside the panel", () => {
     assert.equal(fill.attributes.x, String(ROW_LABEL_X));
     assert.equal(fill.attributes.y, String(barY));
     assert.equal(fill.attributes.height, "12");
-    assert.equal(fill.attributes.fill, "#58a6ff");
+    assert.equal(fill.attributes.fill, [SHARE_FILLS.amber, SHARE_FILLS.green, SHARE_FILLS.green][index]);
 
     // The bar stays inside its own panel.
     assert.ok(Number(track.attributes.y) >= PANEL_Y[index]);
@@ -430,7 +441,7 @@ test("thickens the bar to twelve pixels inside the panel", () => {
   }
 });
 
-test("emits the panel, label, track, fill and value in that order per row", () => {
+test("emits the panel, label, share, track, fill and value in that order per row", () => {
   const svg = decode(createUsageImage(usageView(THREE_ROWS)));
   const attributes = [...svg.matchAll(/data-row-[a-z-]+="\d"/g)].map((match) => match[0]);
   const expected = [];
@@ -438,6 +449,7 @@ test("emits the panel, label, track, fill and value in that order per row", () =
     expected.push(
       `data-row-panel="${index}"`,
       `data-row-label="${index}"`,
+      `data-row-percent="${index}"`,
       `data-row-bar-track="${index}"`,
       `data-row-bar-fill="${index}"`,
       `data-row-value="${index}"`,
@@ -447,26 +459,35 @@ test("emits the panel, label, track, fill and value in that order per row", () =
 });
 
 test("keeps the row content inside its forty-four pixel panel", () => {
-  const svg = decode(createUsageImage(usageView(THREE_ROWS, { footer: "RESET SEP 30" })));
+  const svg = decode(createUsageImage(usageView(THREE_ROWS, { footer: "RESET DEC 12 - 9808" })));
   const footer = single(svg, "data-footer");
   const footerCeiling = Number(footer.attributes.y) - ASCENT_RATIO * Number(footer.attributes["font-size"]);
 
   const labelY = Number(single(svg, "data-row-label", 0).attributes.y);
-  const labelTop = labelY - ASCENT_RATIO * ROW_LABEL_SIZE;
-  const labelBottom = labelY + DESCENT_RATIO * ROW_LABEL_SIZE;
+  const labelSize = Number(single(svg, "data-row-label", 0).attributes["font-size"]);
+  const labelTop = labelY - ASCENT_RATIO * labelSize;
+  const labelBottom = labelY + DESCENT_RATIO * labelSize;
+  const percent = single(svg, "data-row-percent", 0);
+  const percentTop = Number(percent.attributes.y) - ASCENT_RATIO * ROW_PERCENT_SIZE;
+  const percentBottom = Number(percent.attributes.y) + DESCENT_RATIO * ROW_PERCENT_SIZE;
   const barTop = Number(single(svg, "data-row-bar-track", 0).attributes.y);
   const barBottom = barTop + BAR_HEIGHT;
   const valueY = Number(single(svg, "data-row-value", 0).attributes.y);
   const valueTop = valueY - ASCENT_RATIO * ROW_VALUE_SIZE;
 
-  assert.equal(labelTop, 37);
-  assert.ok(Math.abs(labelBottom - 56.4) < 1e-9);
+  assert.ok(Math.abs(labelSize - 19.23) < 1e-9);
+  assert.ok(Math.abs(labelTop - 37.5775) < 1e-9);
+  assert.ok(Math.abs(labelBottom - 56.2306) < 1e-9);
   assert.equal(barTop, 61);
   assert.equal(barBottom, 73);
   assert.ok(Math.abs(valueTop - 58.5) < 1e-9);
   assert.equal(valueY, 75);
 
   assert.ok(labelTop > PANEL_Y[0]);
+  // The share shares the label's baseline and stays inside the panel above the bar.
+  assert.equal(Number(percent.attributes.y), labelY);
+  assert.ok(percentTop > PANEL_Y[0]);
+  assert.ok(percentBottom < barTop);
   assert.ok(barTop > labelBottom);
   assert.ok(valueY < PANEL_Y[0] + PANEL_HEIGHT);
   // The value shares the bar's line: its centre sits on the bar's centre.
@@ -479,25 +500,25 @@ test("keeps the row content inside its forty-four pixel panel", () => {
   assert.ok(lastPanelBottom < footerCeiling);
 });
 
-test("renames the percentage hook to data-row-value and drops data-row-percent", () => {
+test("keeps data-row-value for the credits and adds data-row-percent for the share", () => {
   const svg = decode(createUsageImage(usageView(THREE_ROWS)));
   assert.equal(byHook(svg, "data-row-value").length, 3);
-  assert.equal(byHook(svg, "data-row-percent").length, 0);
-  assert.equal(svg.includes("data-row-percent"), false);
+  assert.equal(byHook(svg, "data-row-percent").length, 3);
+  assert.equal(byHook(svg, "data-row-percent", 0).length, 1);
 });
 
-test("sizes the bar fill from the exact consumed percentage", () => {
+test("sizes the bar fill from the exact credit share", () => {
   const cases = [
-    [0, "0"],
-    [8.1, "8.019"],
-    [1.3, "1.287"],
-    [91.9, "90.981"],
-    [33.333, "33"],
-    [100, "99"],
+    [0, 0, "0"],
+    [8, 8.1, "8.019"],
+    [1, 1.3, "1.287"],
+    [63, 63.14584227851725, "62.514"],
+    [33, 33.333, "33"],
+    [100, 100, "99"],
   ];
-  for (const [consumedPercent, expectedWidth] of cases) {
+  for (const [percent, sharePercent, expectedWidth] of cases) {
     const svg = decode(
-      createUsageImage(usageView([row("glm5.3", "glm5.3", Math.round(consumedPercent), consumedPercent, 0)])),
+      createUsageImage(usageView([row("glm5.3", "glm5.3", percent, 7.8, sharePercent)])),
     );
     const fill = single(svg, "data-row-bar-fill", 0);
     assert.equal(fill.attributes.width, expectedWidth);
@@ -507,36 +528,71 @@ test("sizes the bar fill from the exact consumed percentage", () => {
 });
 
 test("clamps the bar fill to the display range", () => {
-  const over = single(decode(createUsageImage(usageView([row("m", "m", 100, 140.6, 50)]))), "data-row-bar-fill", 0);
+  const over = single(decode(createUsageImage(usageView([row("m", "m", 100, 50, 140.6)]))), "data-row-bar-fill", 0);
   assert.equal(over.attributes.width, "99");
 
-  const below = single(decode(createUsageImage(usageView([row("m", "m", 0, -20, 50)]))), "data-row-bar-fill", 0);
+  const below = single(decode(createUsageImage(usageView([row("m", "m", 0, 50, -20)]))), "data-row-bar-fill", 0);
   assert.equal(below.attributes.width, "0");
 });
 
-test("keeps the track without a fill when the consumed percentage is unknown", () => {
-  for (const consumedPercent of [Number.NaN, undefined, null, Number.POSITIVE_INFINITY, "91.9"]) {
-    const svg = decode(createUsageImage(usageView([row("glm5.3", "glm5.3", 8, consumedPercent, 91.9)])));
-    assert.equal(byHook(svg, "data-row-bar-fill", 0).length, 0);
-    assert.equal(byHook(svg, "data-row-bar-track", 0).length, 1);
-    assert.equal(single(svg, "data-row-value", 0).text, "8%");
+test("picks the share band from the exact unrounded share", () => {
+  const cases = [
+    [0, SHARE_FILLS.green],
+    [50, SHARE_FILLS.green],
+    [50.001, SHARE_FILLS.amber],
+    [80, SHARE_FILLS.amber],
+    [80.001, SHARE_FILLS.red],
+    [100, SHARE_FILLS.red],
+    [140.6, SHARE_FILLS.red],
+  ];
+  for (const [sharePercent, colour] of cases) {
+    const percent = Math.max(0, Math.min(100, Math.round(sharePercent)));
+    const svg = decode(
+      createUsageImage(usageView([row("glm5.3", "glm5.3", percent, 7.8, sharePercent)])),
+    );
+    assert.equal(single(svg, "data-row-bar-fill", 0).attributes.fill, colour, `share ${sharePercent}`);
+    assert.equal(single(svg, "data-row-percent", 0).attributes.fill, colour, `share ${sharePercent}`);
   }
 });
 
-test("carries the rounded integer percentage on the bar's line", () => {
-  const svg = decode(createUsageImage(usageView([row("glm5.3", "glm5.3", 8, 8.1, 91.9)])));
+test("colours from the exact share even when the rounded percent sits in the lower band", () => {
+  // A 50.4% share rounds to a displayed 50% but is still above the green band.
+  const svg = decode(createUsageImage(usageView([row("m", "m", 50, 7.8, 50.4)])));
+  assert.equal(single(svg, "data-row-percent", 0).text, "50%");
+  assert.equal(single(svg, "data-row-bar-fill", 0).attributes.fill, SHARE_FILLS.amber);
+  assert.equal(single(svg, "data-row-percent", 0).attributes.fill, SHARE_FILLS.amber);
+});
+
+test("keeps the credits white and the label grey regardless of the band", () => {
+  const svg = decode(createUsageImage(usageView([row("m", "m", 100, 14000, 99.9)])));
+  assert.equal(single(svg, "data-row-value", 0).attributes.fill, "#ffffff");
+  assert.equal(single(svg, "data-row-label", 0).attributes.fill, "#c9d1d9");
+});
+
+test("draws no share text or fill when the exact share is unknown", () => {
+  for (const sharePercent of [Number.NaN, undefined, null, Number.POSITIVE_INFINITY, "63.1"]) {
+    const svg = decode(createUsageImage(usageView([row("glm5.3", "glm5.3", 63, 7.8, sharePercent)])));
+    assert.equal(byHook(svg, "data-row-bar-fill", 0).length, 0);
+    assert.equal(byHook(svg, "data-row-percent", 0).length, 0);
+    assert.equal(byHook(svg, "data-row-bar-track", 0).length, 1);
+    assert.equal(single(svg, "data-row-value", 0).text, "8");
+  }
+});
+
+test("carries the rounded integer credits on the bar's line", () => {
+  const svg = decode(createUsageImage(usageView([row("glm5.3", "glm5.3", 0, 7.8, 0.19)])));
   const value = single(svg, "data-row-value", 0);
-  assert.equal(value.text, "8%");
+  assert.equal(value.text, "8");
   assert.equal(value.attributes.y, String(ROW_VALUE_BASELINE[0]));
   assert.equal(value.attributes.y, "75");
   assert.equal(value.attributes["font-size"], String(ROW_VALUE_SIZE));
+  assert.equal(value.attributes.fill, "#ffffff");
 
-  const hundred = single(decode(createUsageImage(usageView([row("m", "m", 100, 99.9, 0.1)]))), "data-row-value", 0);
-  assert.equal(hundred.text, "100%");
-  assert.equal(hundred.attributes["font-size"], String(ROW_VALUE_SIZE));
+  const exact = single(decode(createUsageImage(usageView([row("m", "m", 100, 14000, 99.9)]))), "data-row-value", 0);
+  assert.equal(exact.text, "14000");
 });
 
-test("puts every value on its panel's baseline and every label on its own line", () => {
+test("puts every value on its panel's baseline and every label and share on its own line", () => {
   const svg = decode(createUsageImage(usageView(THREE_ROWS)));
   assert.deepEqual(
     byHook(svg, "data-row-value").map((value) => value.attributes.y),
@@ -546,20 +602,32 @@ test("puts every value on its panel's baseline and every label on its own line",
     byHook(svg, "data-row-label").map((label) => label.attributes.y),
     ["52", "99", "146"],
   );
+  assert.deepEqual(
+    byHook(svg, "data-row-percent").map((percent) => percent.attributes.y),
+    ["52", "99", "146"],
+  );
+  assert.deepEqual(
+    byHook(svg, "data-row-percent").map((percent) => percent.attributes.x),
+    [String(ROW_VALUE_X), String(ROW_VALUE_X), String(ROW_VALUE_X)],
+  );
   for (const value of byHook(svg, "data-row-value")) {
     assert.equal(value.attributes["font-size"], String(ROW_VALUE_SIZE));
   }
   for (const label of byHook(svg, "data-row-label")) {
-    assert.equal(label.attributes["font-size"], String(ROW_LABEL_SIZE));
+    assert.equal(label.attributes["text-anchor"], "start");
+  }
+  for (const percent of byHook(svg, "data-row-percent")) {
+    assert.equal(percent.attributes["font-size"], String(ROW_PERCENT_SIZE));
+    assert.equal(percent.attributes["text-anchor"], "end");
   }
 });
 
 test("defensively fits the value inside the clearance margin", () => {
-  const svg = decode(createUsageImage(usageView([row("m", "m", 1234, 8.1, 91.9)])));
+  const svg = decode(createUsageImage(usageView([row("m", "m", 8, 123456789, 8.1)])));
   const value = single(svg, "data-row-value", 0);
   const size = Number(value.attributes["font-size"]);
 
-  assert.equal(value.text, "1234%");
+  assert.equal(value.text, "123456789");
   assert.ok(size < ROW_VALUE_SIZE);
   assert.ok(estimateTextWidth(value.text, size) <= VALUE_MAX_WIDTH);
 });
@@ -573,8 +641,11 @@ test("draws at most three rows", () => {
 });
 
 test("renders the footer only when it is a non-empty string", () => {
-  const footer = single(decode(createUsageImage(usageView(THREE_ROWS, { footer: "RESET SEP 30" }))), "data-footer");
-  assert.equal(footer.text, "RESET SEP 30");
+  const footer = single(
+    decode(createUsageImage(usageView(THREE_ROWS, { footer: "RESET DEC 12 - 9808" }))),
+    "data-footer",
+  );
+  assert.equal(footer.text, "RESET DEC 12 - 9808");
   assert.equal(footer.attributes.x, "98");
   assert.equal(footer.attributes.y, "188");
   assert.equal(footer.attributes["font-size"], "15");
@@ -588,7 +659,10 @@ test("renders the footer only when it is a non-empty string", () => {
 });
 
 test("renders the message only when there are no rows", () => {
-  const message = single(decode(createUsageImage({ state: 3, rows: [], message: "NO QUOTA", footer: "" })), "data-message");
+  const message = single(
+    decode(createUsageImage({ state: 3, header: "", rows: [], message: "NO QUOTA", footer: "" })),
+    "data-message",
+  );
   assert.equal(message.text, "NO QUOTA");
   assert.equal(message.attributes.x, "98");
   assert.equal(message.attributes.y, "101");
@@ -597,21 +671,59 @@ test("renders the message only when there are no rows", () => {
   assert.ok(Number(message.attributes["font-size"]) <= 34);
   assert.ok(estimateTextWidth(message.text, Number(message.attributes["font-size"])) <= TEXT_MAX_WIDTH);
 
-  const short = single(decode(createUsageImage({ state: 3, rows: [], message: "NO", footer: "" })), "data-message");
+  const short = single(
+    decode(createUsageImage({ state: 3, header: "", rows: [], message: "NO", footer: "" })),
+    "data-message",
+  );
   assert.equal(short.attributes["font-size"], "34");
 
   const withRows = decode(createUsageImage(usageView(THREE_ROWS, { message: "NO QUOTA" })));
   assert.equal(withRows.includes("data-message"), false);
-  assert.equal(decode(createUsageImage({ state: 3, rows: [], message: "", footer: "" })).includes("data-message"), false);
+  assert.equal(
+    decode(createUsageImage({ state: 3, header: "", rows: [], message: "", footer: "" })).includes("data-message"),
+    false,
+  );
 });
 
-test("auto-fits a label that cannot fit the full safe width", () => {
-  const svg = decode(createUsageImage(usageView([row("glm5.3-flash", "glm5.3-flash-ultra-long-name", 100, 100, 0)])));
+test("auto-fits a label that cannot fit the budget left by the share text", () => {
+  const svg = decode(createUsageImage(usageView([row("glm5.3-flash", "glm5.3-flash-ultra-long-name", 100, 100, 100)])));
   const label = single(svg, "data-row-label", 0);
   const size = Number(label.attributes["font-size"]);
+  const budget = TEXT_MAX_WIDTH - estimateTextWidth("100%", ROW_PERCENT_SIZE) - 8;
 
   assert.ok(size < ROW_LABEL_SIZE);
-  assert.ok(estimateTextWidth(label.text, size) <= TEXT_MAX_WIDTH);
+  assert.ok(estimateTextWidth(label.text, size) <= budget);
+});
+
+test("shrinks the label only when the share text leaves too little room", () => {
+  // Decision 30: with a 63% share the budget is 123.982px and `deepseek pro`
+  // renders at 19.23px instead of its design 20px.
+  const svg = decode(
+    createUsageImage(usageView([row("deepseek-v4-pro", "deepseek pro", 63, 2647.2, 63.14584227851725)])),
+  );
+  const label = single(svg, "data-row-label", 0);
+  const percent = single(svg, "data-row-percent", 0);
+  const budget = TEXT_MAX_WIDTH - estimateTextWidth("63%", ROW_PERCENT_SIZE) - 8;
+
+  assert.ok(Math.abs(budget - 123.982) < 1e-9);
+  assert.ok(Math.abs(Number(percent.attributes["font-size"]) - ROW_PERCENT_SIZE) < 1e-9);
+  assert.ok(Math.abs(Number(label.attributes["font-size"]) - 19.23) < 1e-9);
+  assert.ok(estimateTextWidth(label.text, Number(label.attributes["font-size"])) <= budget);
+
+  // The 100% worst case still leaves the widest frozen label drawable.
+  const worst = fitFontSize(
+    "deepseek pro",
+    ROW_LABEL_SIZE,
+    TEXT_MAX_WIDTH - estimateTextWidth("100%", ROW_PERCENT_SIZE) - 8,
+  );
+  assert.ok(worst < ROW_LABEL_SIZE);
+  assert.ok(estimateTextWidth("deepseek pro", worst) <= TEXT_MAX_WIDTH - estimateTextWidth("100%", ROW_PERCENT_SIZE) - 8);
+});
+
+test("gives the label the full safe width when the row carries no share", () => {
+  const svg = decode(createUsageImage(usageView([row("id", "deepseek pro", undefined, 8, undefined)])));
+  assert.equal(byHook(svg, "data-row-percent", 0).length, 0);
+  assert.equal(single(svg, "data-row-label", 0).attributes["font-size"], String(ROW_LABEL_SIZE));
 });
 
 test("never shrinks a frozen model label now that the label owns its line", () => {
@@ -619,22 +731,23 @@ test("never shrinks a frozen model label now that the label owns its line", () =
   const widest = labels.reduce((left, right) =>
     estimateTextWidth(right, ROW_LABEL_SIZE) > estimateTextWidth(left, ROW_LABEL_SIZE) ? right : left);
 
-  assert.equal(widest, "deepseek v4");
-  assert.ok(Math.abs(estimateTextWidth(widest, ROW_LABEL_SIZE) - 118.96) < 1e-9);
+  assert.equal(widest, "deepseek pro");
+  assert.ok(Math.abs(estimateTextWidth(widest, ROW_LABEL_SIZE) - 128.94) < 1e-9);
   assert.ok(estimateTextWidth(widest, ROW_LABEL_SIZE) <= TEXT_MAX_WIDTH);
 
   for (const label of labels) {
-    const svg = decode(createUsageImage(usageView([row("id", label, 8, 8.1, 91.9)])));
+    const svg = decode(createUsageImage(usageView([row("id", label, 0, 8, 0.19)])));
     const rendered = single(svg, "data-row-label", 0);
     assert.equal(rendered.attributes["font-size"], String(ROW_LABEL_SIZE), `${label} was shrunk`);
     assert.equal(rendered.text, label);
   }
 });
 
-test("escapes XML-sensitive text in the label, message and footer", () => {
+test("escapes XML-sensitive text in the header, label, message and footer", () => {
   const svg = decode(
     createUsageImage({
       state: 3,
+      header: "",
       rows: [],
       message: `<TOKEN>&"'`,
       footer: `A&B<C>"D"'E'`,
@@ -647,12 +760,13 @@ test("escapes XML-sensitive text in the label, message and footer", () => {
   const indented = decode(
     createUsageImage({
       state: 1,
+      header: `NaN<&>"'`,
       rows: [row("m", `glm<5>&"'`, 50, 50, 50)],
       message: null,
       footer: "",
     }),
   );
-  assert.equal(svg.includes("<5>"), false);
+  assert.equal(single(indented, "data-header").text, "NaN&lt;&amp;&gt;&quot;&apos;");
   assert.equal(single(indented, "data-row-label", 0).text, "glm&lt;5&gt;&amp;&quot;&apos;");
 });
 
@@ -664,10 +778,10 @@ test("escapes every character the frozen helper escapes", () => {
 test("never throws for a malformed view", () => {
   const views = [
     { state: 1, rows: "glm5.3" },
-    { state: 1, rows: [null, 42, "glm5.3", {}, THREE_ROWS[0]] },
+    { state: 1, header: 42, rows: [null, 42, "glm5.3", {}, THREE_ROWS[0]] },
     { state: 1, rows: THREE_ROWS, footer: 42, message: 42 },
     { state: 3, rows: [], message: null, footer: undefined },
-    { state: 1, rows: [{ label: {}, percent: {}, consumedPercent: {}, remainingPercent: {} }] },
+    { state: 1, rows: [{ label: {}, credits: {}, percent: {}, sharePercent: {} }] },
   ];
   for (const view of views) {
     let image;
@@ -679,8 +793,8 @@ test("never throws for a malformed view", () => {
 });
 
 test("keeps the fitted font size inside the safe text width", () => {
-  assert.equal(fitFontSize("USED", 15), 15);
-  assert.equal(fitFontSize(HEADER_TEXT, HEADER_SIZE), HEADER_SIZE);
+  assert.equal(fitFontSize("8", 15), 15);
+  assert.equal(fitFontSize("NaN - 30%", HEADER_SIZE), HEADER_SIZE);
   assert.equal(estimateTextWidth("", 20), 0);
   const fitted = fitFontSize("glm5.3-flash-ultra-long-name", ROW_LABEL_SIZE, 100);
   assert.ok(fitted < ROW_LABEL_SIZE);
@@ -691,11 +805,12 @@ test("renders well-formed xml for every view shape the host parses", () => {
   const views = [
     usageView(THREE_ROWS),
     usageView(THREE_ROWS, { state: 2 }),
-    { state: 3, rows: [], message: "NO QUOTA", footer: "" },
-    usageView(THREE_ROWS, { footer: "RESET SEP 30" }),
-    usageView([row("unknown", "glm5.3", 8, null, 91.9)]),
-    usageView([row("clipped", "deepseek v4", 100, 140.6, -20)]),
-    usageView([row("escaped", `a&b<c>"d"`, 8, 8.1, 91.9)], { footer: `RESET <A&B>` }),
+    { state: 3, header: "", rows: [], message: "NO QUOTA", footer: "" },
+    usageView(THREE_ROWS, { footer: "RESET DEC 12 - 9808" }),
+    usageView([row("unknown", "glm5.3", 8, 8, null)]),
+    usageView([row("clipped", "deepseek pro", 100, 14000, 140.6)]),
+    usageView([row("escaped", `a&b<c>"d"`, 8, 8, 8.1)], { footer: `RESET <A&B>` }),
+    usageView(THREE_ROWS, { header: "" }),
   ];
   for (const view of views) {
     assert.doesNotThrow(() => assertWellFormedSvg(decode(createUsageImage(view))));

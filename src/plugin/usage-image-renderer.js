@@ -8,7 +8,6 @@ const BACKGROUNDS = Object.freeze({
   3: "#341216",
 });
 
-const HEADER_TEXT = "NaN - USED";
 const HEADER_Y = 26;
 const HEADER_SIZE = 22;
 const HEADER_FILL = "#8b949e";
@@ -31,12 +30,20 @@ const ROW_VALUE_OFFSET = 40;
 const ROW_VALUE_BASELINE = Object.freeze(PANEL_Y.map((panelY) => panelY + ROW_VALUE_OFFSET));
 const ROW_VALUE_SIZE = 22;
 const ROW_VALUE_FILL = "#ffffff";
+const ROW_PERCENT_SIZE = 18;
+// The three-band share scale. The exact unrounded share picks the band, so a
+// 50.4% share is amber even though the rounded figure reads 50%, and anything
+// above 100 is red.
+const SHARE_FILLS = Object.freeze({
+  green: "#3fb950",
+  amber: "#d29922",
+  red: "#f85149",
+});
 
 const BAR_OFFSET = 26;
 const BAR_HEIGHT = 12;
 const BAR_WIDTH = 99;
 const BAR_TRACK = "#30363d";
-const BAR_FILL = "#58a6ff";
 
 const FOOTER_Y = 188;
 const FOOTER_SIZE = 15;
@@ -141,8 +148,9 @@ function buildSvg(view) {
   const rows = (Array.isArray(view.rows) ? view.rows : [])
     .filter((row) => row && typeof row === "object")
     .slice(0, PANEL_Y.length);
+  const header = typeof view.header === "string" && view.header !== "" ? view.header : null;
   const body = [
-    rows.length > 0 ? createHeader() : "",
+    rows.length > 0 && header !== null ? createHeader(header) : "",
     rows.map((row, index) => createRow(row, index, view.state)).join(""),
     rows.length === 0 ? createMessage(view.message) : "",
     createFooter(view.footer),
@@ -150,9 +158,9 @@ function buildSvg(view) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_SIZE}" height="${CANVAS_SIZE}" viewBox="0 0 ${CANVAS_SIZE} ${CANVAS_SIZE}"><defs><clipPath id="key-shape"><rect width="${CANVAS_SIZE}" height="${CANVAS_SIZE}" rx="12"/></clipPath></defs><g clip-path="url(#key-shape)"><rect width="${CANVAS_SIZE}" height="${CANVAS_SIZE}" rx="12" fill="${BACKGROUNDS[view.state]}"/>${body}</g></svg>`;
 }
 
-function createHeader() {
-  const size = fitFontSize(HEADER_TEXT, HEADER_SIZE);
-  return `<text data-header="1" x="${TEXT_ANCHOR_X}" y="${HEADER_Y}" fill="${HEADER_FILL}" font-family="${FONT_FAMILY}" font-size="${size}" font-weight="${FONT_WEIGHT}" text-anchor="middle">${escapeXml(HEADER_TEXT)}</text>`;
+function createHeader(header) {
+  const size = fitFontSize(header, HEADER_SIZE);
+  return `<text data-header="1" x="${TEXT_ANCHOR_X}" y="${HEADER_Y}" fill="${HEADER_FILL}" font-family="${FONT_FAMILY}" font-size="${size}" font-weight="${FONT_WEIGHT}" text-anchor="middle">${escapeXml(header)}</text>`;
 }
 
 function createRow(row, index, state) {
@@ -160,14 +168,34 @@ function createRow(row, index, state) {
   const labelY = panelY + ROW_LABEL_OFFSET;
   const barY = panelY + BAR_OFFSET;
   const valueY = ROW_VALUE_BASELINE[index];
-  const labelSize = Math.min(ROW_LABEL_SIZE, fitFontSize(String(row.label), ROW_LABEL_SIZE, TEXT_MAX_WIDTH));
-  const valueText = `${String(row.percent)}%`;
+  // The bar and the share text are one figure: both take the band colour of the
+  // exact unrounded share, and neither is drawn without it.
+  const band = shareBand(row.sharePercent);
+  const percentText = band !== null && Number.isFinite(row.percent) ? `${row.percent}%` : null;
+  // The share shares the label's line, so the room left of ROW_VALUE_X after the
+  // percent and an 8px breathing gap is the label's budget.
+  const labelBudget = percentText === null
+    ? TEXT_MAX_WIDTH
+    : TEXT_MAX_WIDTH - estimateTextWidth(percentText, ROW_PERCENT_SIZE) - 8;
+  const labelSize = Math.min(ROW_LABEL_SIZE, fitFontSize(String(row.label), ROW_LABEL_SIZE, labelBudget));
+  const valueText = String(Math.round(row.credits));
   const valueSize = Math.min(ROW_VALUE_SIZE, fitFontSize(valueText, ROW_VALUE_SIZE, VALUE_MAX_WIDTH));
   const panel = createPanel(index, panelY, state);
   const label = `<text data-row-label="${index}" x="${ROW_LABEL_X}" y="${labelY}" fill="${ROW_LABEL_FILL}" font-family="${FONT_FAMILY}" font-size="${labelSize}" font-weight="${FONT_WEIGHT}" text-anchor="start">${escapeXml(String(row.label))}</text>`;
+  const percent = percentText === null
+    ? ""
+    : `<text data-row-percent="${index}" x="${ROW_VALUE_X}" y="${labelY}" fill="${band}" font-family="${FONT_FAMILY}" font-size="${ROW_PERCENT_SIZE}" font-weight="${FONT_WEIGHT}" text-anchor="end">${escapeXml(percentText)}</text>`;
   const track = `<rect data-row-bar-track="${index}" x="${ROW_LABEL_X}" y="${barY}" width="${BAR_WIDTH}" height="${BAR_HEIGHT}" fill="${BAR_TRACK}"/>`;
+  const fill = band === null ? "" : createBarFill(row.sharePercent, band, index, barY);
   const value = `<text data-row-value="${index}" x="${ROW_VALUE_X}" y="${valueY}" fill="${ROW_VALUE_FILL}" font-family="${FONT_FAMILY}" font-size="${valueSize}" font-weight="${FONT_WEIGHT}" text-anchor="end">${escapeXml(valueText)}</text>`;
-  return `${panel}${label}${track}${createBarFill(row.consumedPercent, index, barY)}${value}`;
+  return `${panel}${label}${percent}${track}${fill}${value}`;
+}
+
+function shareBand(sharePercent) {
+  if (!Number.isFinite(sharePercent)) return null;
+  if (sharePercent <= 50) return SHARE_FILLS.green;
+  if (sharePercent <= 80) return SHARE_FILLS.amber;
+  return SHARE_FILLS.red;
 }
 
 function createPanel(index, y, state) {
@@ -175,11 +203,10 @@ function createPanel(index, y, state) {
   return `<rect data-row-panel="${index}" x="${PANEL_X}" y="${y}" width="${PANEL_WIDTH}" height="${PANEL_HEIGHT}" rx="${PANEL_RADIUS}" fill="${PANEL_FILLS[state]}"/>`;
 }
 
-function createBarFill(consumedPercent, index, y) {
-  if (!Number.isFinite(consumedPercent)) return "";
-  const consumed = Math.max(0, Math.min(100, consumedPercent));
-  const width = Number((BAR_WIDTH * consumed / 100).toFixed(3));
-  return `<rect data-row-bar-fill="${index}" x="${ROW_LABEL_X}" y="${y}" width="${width}" height="${BAR_HEIGHT}" fill="${BAR_FILL}"/>`;
+function createBarFill(sharePercent, band, index, y) {
+  const share = Math.max(0, Math.min(100, sharePercent));
+  const width = Number((BAR_WIDTH * share / 100).toFixed(3));
+  return `<rect data-row-bar-fill="${index}" x="${ROW_LABEL_X}" y="${y}" width="${width}" height="${BAR_HEIGHT}" fill="${band}"/>`;
 }
 
 function createMessage(message) {
@@ -236,7 +263,7 @@ module.exports = {
   estimateTextWidth,
   fitFontSize,
   FOOTER_Y,
-  HEADER_TEXT,
+  HEADER_SIZE,
   MESSAGE_Y,
   PANEL_FILLS,
   PANEL_HEIGHT,
@@ -246,8 +273,10 @@ module.exports = {
   PANEL_Y,
   ROW_LABEL_SIZE,
   ROW_LABEL_X,
+  ROW_PERCENT_SIZE,
   ROW_VALUE_BASELINE,
   ROW_VALUE_SIZE,
   ROW_VALUE_X,
+  SHARE_FILLS,
   TEXT_MAX_WIDTH,
 };

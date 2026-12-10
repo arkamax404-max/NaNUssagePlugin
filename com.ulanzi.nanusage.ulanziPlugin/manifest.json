@@ -1,9 +1,9 @@
 {
   "Author": "Santiago Pérez",
   "Name": "NaN Usage",
-  "Description": "Display NaN subscription quota on a Ulanzi D200 key.",
+  "Description": "Display NaN credit consumption on a Ulanzi D200 key.",
   "Icon": "assets/plugin.png",
-  "Version": "0.1.1",
+  "Version": "0.3.0",
   "Category": "Developer Tools",
   "CategoryIcon": "assets/plugin.png",
   "CodePath": "dist/main.js",
@@ -59,7 +59,7 @@
   "Software": {
     "MinVersion": "2.1.4"
   },
-  "Detail": "NaN Usage shows how much of your nan.builders subscription quota each of up to three models has consumed, on a single Ulanzi D200 key. The key refreshes every five minutes while it is active, and pressing the key refreshes immediately.\n\nCore features:\n1. Shows up to three models per key, each as a name on its own line with a consumption bar and its percentage underneath.\n2. Both the bar and the percentage show the quota you have used, and the last line shows the day the quota resets.\n3. Chooses the models from the Property Inspector; checked models render in the order they are listed, and fewer than three selections are completed automatically with the models that have consumed the most.\n4. Turns the key to a warning background when any displayed model drops to 10% remaining or less.\n5. Configures the NaN API key from the Property Inspector; the key is stored by UlanziStudio with this key and sent only to cloud-api.nan.builders in the request header.\n6. Explains every failure state on the key itself, including a missing API key, authentication and permission errors, rate limiting, timeout, network failure, malformed responses and unavailable quota data. Press the key to retry.\n\nCompatibility: Ulanzi D200 with Ulanzi Studio 2.1.4 or later on Windows 10+ and macOS 12+. Requires a NaN API key that can read your subscription usage. The plugin reads NaN's undocumented internal quota endpoint, which may change without notice.",
+  "Detail": "NaN Usage shows the credits your nan.builders subscription has consumed, on a single Ulanzi D200 key. The key refreshes every five minutes while it is active, and pressing the key refreshes immediately.\n\nCore features:\n1. The header shows the percentage of the billing period's credit allowance you have used.\n2. The three models that have consumed the most credits in the period are shown automatically, each as a name with its share of the period's consumption on that line, a bar and the credits it has used underneath.\n3. The bar and the share use three colours: green up to 50%, amber from 51% to 80% and red from 81% to 100%.\n4. The last line shows the day the credits reset and the credits you have left.\n5. A warning background appears when 10% or less of the allowance is left, and the key reports a frozen subscription or an unavailable balance instead of inventing numbers.\n\nCompatibility: Ulanzi D200 with Ulanzi Studio 2.1.4 or later on Windows 10+ and macOS 12+. Requires a NaN API key that can read your subscription usage. The key is stored by UlanziStudio with this key and sent only to api.nan.builders in the request header.",
   "Banner": [
     "assets/banner.png"
   ]
