@@ -137,18 +137,21 @@ function single(svg, hook, value) {
   return found[0];
 }
 
-function row(modelId, label, percent, credits, sharePercent) {
-  return { modelId, label, percent, credits, sharePercent };
+function row(modelId, label, percent, credits, planPercent) {
+  return { modelId, label, percent, credits, planPercent };
 }
 
 function usageView(rows, extra = {}) {
   return { state: 1, header: "NaN - 30%", rows, message: null, footer: "", ...extra };
 }
 
+// The live account of 2026-12-10 against the 14000-credit plan: each row's
+// exact plan percentage drives the bar width and the colour band, and the
+// displayed percent is only the rounded text.
 const THREE_ROWS = [
-  row("deepseek-v4-pro", "deepseek pro", 63, 2647.2, 2647.2 / 4192.2 * 100),
-  row("glm5.3-flash", "glm5.3 flash", 22, 933.5, 933.5 / 4192.2 * 100),
-  row("deepseek-v4-flash", "deepseek v4", 14, 603.7, 603.7 / 4192.2 * 100),
+  row("deepseek-v4-pro", "deepseek pro", 19, 2647.2, 2647.2 / 14000 * 100),
+  row("glm5.3-flash", "glm5.3 flash", 7, 933.5, 933.5 / 14000 * 100),
+  row("deepseek-v4-flash", "deepseek v4", 4, 603.7, 603.7 / 14000 * 100),
 ];
 
 test("keeps the frozen renderer constants", () => {
@@ -301,7 +304,7 @@ test("keeps the taller header clear of the first panel", () => {
 
 test("draws a panel, label, share, track, fill and value per row", () => {
   const svg = decode(createUsageImage(usageView(THREE_ROWS)));
-  const bandColours = [SHARE_FILLS.amber, SHARE_FILLS.green, SHARE_FILLS.green];
+  const bandColours = [SHARE_FILLS.green, SHARE_FILLS.green, SHARE_FILLS.green];
   for (let index = 0; index < PANEL_Y.length; index += 1) {
     const panel = single(svg, "data-row-panel", index);
     const label = single(svg, "data-row-label", index);
@@ -327,8 +330,8 @@ test("draws a panel, label, share, track, fill and value per row", () => {
     assert.equal(label.attributes.fill, "#c9d1d9");
     assert.equal(label.text, THREE_ROWS[index].label);
 
-    // The share sits end-anchored at ROW_VALUE_X on the label's baseline, at its
-    // own size, in the band colour of the row's exact share.
+    // The percentage sits end-anchored at ROW_VALUE_X on the label's baseline,
+    // at its own size, in the band colour of the row's exact plan percentage.
     assert.equal(percent.tag, "text");
     assert.equal(percent.attributes.x, String(ROW_VALUE_X));
     assert.equal(percent.attributes.y, String(panelY + 17));
@@ -347,7 +350,7 @@ test("draws a panel, label, share, track, fill and value per row", () => {
     assert.equal(fill.tag, "rect");
     assert.equal(fill.attributes.x, String(ROW_LABEL_X));
     assert.equal(fill.attributes.y, String(barY));
-    assert.equal(fill.attributes.width, String(Number((BAR_WIDTH * THREE_ROWS[index].sharePercent / 100).toFixed(3))));
+    assert.equal(fill.attributes.width, String(Number((BAR_WIDTH * THREE_ROWS[index].planPercent / 100).toFixed(3))));
     assert.equal(fill.attributes.height, String(BAR_HEIGHT));
     assert.equal(fill.attributes.fill, bandColours[index]);
 
@@ -433,7 +436,7 @@ test("thickens the bar to twelve pixels inside the panel", () => {
     assert.equal(fill.attributes.x, String(ROW_LABEL_X));
     assert.equal(fill.attributes.y, String(barY));
     assert.equal(fill.attributes.height, "12");
-    assert.equal(fill.attributes.fill, [SHARE_FILLS.amber, SHARE_FILLS.green, SHARE_FILLS.green][index]);
+    assert.equal(fill.attributes.fill, [SHARE_FILLS.green, SHARE_FILLS.green, SHARE_FILLS.green][index]);
 
     // The bar stays inside its own panel.
     assert.ok(Number(track.attributes.y) >= PANEL_Y[index]);
@@ -500,14 +503,40 @@ test("keeps the row content inside its forty-four pixel panel", () => {
   assert.ok(lastPanelBottom < footerCeiling);
 });
 
-test("keeps data-row-value for the credits and adds data-row-percent for the share", () => {
+test("keeps data-row-value for the credits and adds data-row-percent for the plan percentage", () => {
   const svg = decode(createUsageImage(usageView(THREE_ROWS)));
   assert.equal(byHook(svg, "data-row-value").length, 3);
   assert.equal(byHook(svg, "data-row-percent").length, 3);
   assert.equal(byHook(svg, "data-row-percent", 0).length, 1);
 });
 
-test("sizes the bar fill from the exact credit share", () => {
+test("renders a freshly renewed period as three green zero rows", () => {
+  const rows = [
+    row("deepseek-v4-pro", "deepseek pro", 0, 2, 2 / 14000 * 100),
+    row("glm5.3-flash", "glm5.3 flash", 0, 0, 0),
+    row("deepseek-v4-flash", "deepseek v4", 0, 0, 0),
+  ];
+  const svg = decode(createUsageImage(usageView(rows, { header: "NaN - 0%" })));
+
+  const fills = byHook(svg, "data-row-bar-fill");
+  assert.equal(fills.length, 3);
+  assert.equal(fills[0].attributes.width, "0.014");
+  assert.equal(fills[1].attributes.width, "0");
+  assert.equal(fills[2].attributes.width, "0");
+  for (const fill of fills) {
+    assert.equal(fill.attributes.fill, SHARE_FILLS.green);
+  }
+  assert.deepEqual(
+    byHook(svg, "data-row-percent").map((percent) => percent.text),
+    ["0%", "0%", "0%"],
+  );
+  assert.deepEqual(
+    byHook(svg, "data-row-value").map((value) => value.text),
+    ["2", "0", "0"],
+  );
+});
+
+test("sizes the bar fill from the exact plan percentage", () => {
   const cases = [
     [0, 0, "0"],
     [8, 8.1, "8.019"],
@@ -516,9 +545,9 @@ test("sizes the bar fill from the exact credit share", () => {
     [33, 33.333, "33"],
     [100, 100, "99"],
   ];
-  for (const [percent, sharePercent, expectedWidth] of cases) {
+  for (const [percent, planPercent, expectedWidth] of cases) {
     const svg = decode(
-      createUsageImage(usageView([row("glm5.3", "glm5.3", percent, 7.8, sharePercent)])),
+      createUsageImage(usageView([row("glm5.3", "glm5.3", percent, 7.8, planPercent)])),
     );
     const fill = single(svg, "data-row-bar-fill", 0);
     assert.equal(fill.attributes.width, expectedWidth);
@@ -535,7 +564,7 @@ test("clamps the bar fill to the display range", () => {
   assert.equal(below.attributes.width, "0");
 });
 
-test("picks the share band from the exact unrounded share", () => {
+test("picks the band from the exact unrounded plan percentage", () => {
   const cases = [
     [0, SHARE_FILLS.green],
     [50, SHARE_FILLS.green],
@@ -545,18 +574,19 @@ test("picks the share band from the exact unrounded share", () => {
     [100, SHARE_FILLS.red],
     [140.6, SHARE_FILLS.red],
   ];
-  for (const [sharePercent, colour] of cases) {
-    const percent = Math.max(0, Math.min(100, Math.round(sharePercent)));
+  for (const [planPercent, colour] of cases) {
+    const percent = Math.max(0, Math.min(100, Math.round(planPercent)));
     const svg = decode(
-      createUsageImage(usageView([row("glm5.3", "glm5.3", percent, 7.8, sharePercent)])),
+      createUsageImage(usageView([row("glm5.3", "glm5.3", percent, 7.8, planPercent)])),
     );
-    assert.equal(single(svg, "data-row-bar-fill", 0).attributes.fill, colour, `share ${sharePercent}`);
-    assert.equal(single(svg, "data-row-percent", 0).attributes.fill, colour, `share ${sharePercent}`);
+    assert.equal(single(svg, "data-row-bar-fill", 0).attributes.fill, colour, `plan ${planPercent}`);
+    assert.equal(single(svg, "data-row-percent", 0).attributes.fill, colour, `plan ${planPercent}`);
   }
 });
 
-test("colours from the exact share even when the rounded percent sits in the lower band", () => {
-  // A 50.4% share rounds to a displayed 50% but is still above the green band.
+test("colours from the exact plan percentage even when the rounded percent sits in the lower band", () => {
+  // A 50.4% plan percentage rounds to a displayed 50% but is still above the
+  // green band.
   const svg = decode(createUsageImage(usageView([row("m", "m", 50, 7.8, 50.4)])));
   assert.equal(single(svg, "data-row-percent", 0).text, "50%");
   assert.equal(single(svg, "data-row-bar-fill", 0).attributes.fill, SHARE_FILLS.amber);
@@ -569,9 +599,9 @@ test("keeps the credits white and the label grey regardless of the band", () => 
   assert.equal(single(svg, "data-row-label", 0).attributes.fill, "#c9d1d9");
 });
 
-test("draws no share text or fill when the exact share is unknown", () => {
-  for (const sharePercent of [Number.NaN, undefined, null, Number.POSITIVE_INFINITY, "63.1"]) {
-    const svg = decode(createUsageImage(usageView([row("glm5.3", "glm5.3", 63, 7.8, sharePercent)])));
+test("draws no percentage text or fill when the exact plan percentage is unknown", () => {
+  for (const planPercent of [Number.NaN, undefined, null, Number.POSITIVE_INFINITY, "63.1"]) {
+    const svg = decode(createUsageImage(usageView([row("glm5.3", "glm5.3", 63, 7.8, planPercent)])));
     assert.equal(byHook(svg, "data-row-bar-fill", 0).length, 0);
     assert.equal(byHook(svg, "data-row-percent", 0).length, 0);
     assert.equal(byHook(svg, "data-row-bar-track", 0).length, 1);
@@ -696,8 +726,9 @@ test("auto-fits a label that cannot fit the budget left by the share text", () =
 });
 
 test("shrinks the label only when the share text leaves too little room", () => {
-  // Decision 30: with a 63% share the budget is 123.982px and `deepseek pro`
-  // renders at 19.23px instead of its design 20px.
+  // Decision 30: with a 63% percentage text the budget is 123.982px and
+  // `deepseek pro` renders at 19.23px instead of its design 20px. The digits
+  // share the same advance, so any two-digit figure leaves the same budget.
   const svg = decode(
     createUsageImage(usageView([row("deepseek-v4-pro", "deepseek pro", 63, 2647.2, 63.14584227851725)])),
   );
@@ -781,7 +812,7 @@ test("never throws for a malformed view", () => {
     { state: 1, header: 42, rows: [null, 42, "glm5.3", {}, THREE_ROWS[0]] },
     { state: 1, rows: THREE_ROWS, footer: 42, message: 42 },
     { state: 3, rows: [], message: null, footer: undefined },
-    { state: 1, rows: [{ label: {}, credits: {}, percent: {}, sharePercent: {} }] },
+    { state: 1, rows: [{ label: {}, credits: {}, percent: {}, planPercent: {} }] },
   ];
   for (const view of views) {
     let image;

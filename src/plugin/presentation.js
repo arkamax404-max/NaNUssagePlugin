@@ -27,39 +27,41 @@ const UNAVAILABLE_MESSAGES = Object.freeze({
 });
 
 // The key always shows the top three: the explicitly selectable rows are gone,
-// so `presentUsage` takes no settings and picks the three models with the
-// largest share of the period's credits.
+// so `presentUsage` takes no settings and picks the three models with the most
+// credits of the period.
 function presentUsage(status) {
   if (!status) return idleView();
   if (status.kind !== "usage") return unavailableView(status.reason);
 
   const header = headerText(status.allowance, status.used);
   const models = Array.isArray(status.models)
-    ? status.models.filter((model) => Number.isFinite(model?.credits) && model.credits > 0)
+    ? status.models.filter((model) => Number.isFinite(model?.credits) && model.credits >= 0)
     : [];
   if (models.length === 0) return unavailableView("usage_unavailable");
 
-  // The bar fill is the model's share of the period's total credits, so the
-  // denominator is the sum over every drawable model of the period, not the
-  // three displayed rows and not the balance figure. The sort is stable, so
-  // equal credits keep the source order.
-  const total = models.reduce((sum, model) => sum + model.credits, 0);
+  // Each row's percentage is the model's share of the plan's allowance, not of
+  // the period's total credits, so the three displayed rows add up to the
+  // header's used percentage and the colour bands mean "how much of the plan
+  // this model used". Zero-credit models are real data on a freshly renewed
+  // period: they keep the three-row layout and draw a zero bar in green. The
+  // sort is stable, so equal credits keep the source order.
+  const allowance = finiteNumber(status.allowance);
+  const denominator = allowance !== null && allowance > 0 ? allowance : Number.NaN;
   const rows = [...models]
     .sort((left, right) => right.credits - left.credits)
     .slice(0, 3)
     .map((model) => {
-      const sharePercent = model.credits / total * 100;
+      const planPercent = model.credits / denominator * 100;
       return {
         modelId: model.id,
         label: modelLabel(model.id),
-        percent: clampRound(sharePercent),
+        percent: clampRound(planPercent),
         credits: model.credits,
-        sharePercent,
+        planPercent,
       };
     });
 
   const remaining = finiteNumber(status.remaining);
-  const allowance = finiteNumber(status.allowance);
   const state = allowance !== null && allowance > 0 && remaining !== null && remaining / allowance <= 0.10 ? 2 : 1;
   return { state, header, rows, message: null, footer: formatFooter(status.periodEnd, remaining) };
 }

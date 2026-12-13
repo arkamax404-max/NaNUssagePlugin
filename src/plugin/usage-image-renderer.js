@@ -31,9 +31,9 @@ const ROW_VALUE_BASELINE = Object.freeze(PANEL_Y.map((panelY) => panelY + ROW_VA
 const ROW_VALUE_SIZE = 22;
 const ROW_VALUE_FILL = "#ffffff";
 const ROW_PERCENT_SIZE = 18;
-// The three-band share scale. The exact unrounded share picks the band, so a
-// 50.4% share is amber even though the rounded figure reads 50%, and anything
-// above 100 is red.
+// The three-band plan-percentage scale. The exact unrounded figure picks the
+// band, so a 50.4% share of the plan is amber even though the rounded figure
+// reads 50%, and anything above 100 is red.
 const SHARE_FILLS = Object.freeze({
   green: "#3fb950",
   amber: "#d29922",
@@ -168,12 +168,12 @@ function createRow(row, index, state) {
   const labelY = panelY + ROW_LABEL_OFFSET;
   const barY = panelY + BAR_OFFSET;
   const valueY = ROW_VALUE_BASELINE[index];
-  // The bar and the share text are one figure: both take the band colour of the
-  // exact unrounded share, and neither is drawn without it.
-  const band = shareBand(row.sharePercent);
+  // The bar and the percentage text are one figure: both take the band colour
+  // of the exact unrounded plan percentage, and neither is drawn without it.
+  const band = planBand(row.planPercent);
   const percentText = band !== null && Number.isFinite(row.percent) ? `${row.percent}%` : null;
-  // The share shares the label's line, so the room left of ROW_VALUE_X after the
-  // percent and an 8px breathing gap is the label's budget.
+  // The percentage shares the label's line, so the room left of ROW_VALUE_X after
+  // the percent and an 8px breathing gap is the label's budget.
   const labelBudget = percentText === null
     ? TEXT_MAX_WIDTH
     : TEXT_MAX_WIDTH - estimateTextWidth(percentText, ROW_PERCENT_SIZE) - 8;
@@ -186,15 +186,15 @@ function createRow(row, index, state) {
     ? ""
     : `<text data-row-percent="${index}" x="${ROW_VALUE_X}" y="${labelY}" fill="${band}" font-family="${FONT_FAMILY}" font-size="${ROW_PERCENT_SIZE}" font-weight="${FONT_WEIGHT}" text-anchor="end">${escapeXml(percentText)}</text>`;
   const track = `<rect data-row-bar-track="${index}" x="${ROW_LABEL_X}" y="${barY}" width="${BAR_WIDTH}" height="${BAR_HEIGHT}" fill="${BAR_TRACK}"/>`;
-  const fill = band === null ? "" : createBarFill(row.sharePercent, band, index, barY);
+  const fill = band === null ? "" : createBarFill(row.planPercent, band, index, barY);
   const value = `<text data-row-value="${index}" x="${ROW_VALUE_X}" y="${valueY}" fill="${ROW_VALUE_FILL}" font-family="${FONT_FAMILY}" font-size="${valueSize}" font-weight="${FONT_WEIGHT}" text-anchor="end">${escapeXml(valueText)}</text>`;
   return `${panel}${label}${percent}${track}${fill}${value}`;
 }
 
-function shareBand(sharePercent) {
-  if (!Number.isFinite(sharePercent)) return null;
-  if (sharePercent <= 50) return SHARE_FILLS.green;
-  if (sharePercent <= 80) return SHARE_FILLS.amber;
+function planBand(planPercent) {
+  if (!Number.isFinite(planPercent)) return null;
+  if (planPercent <= 50) return SHARE_FILLS.green;
+  if (planPercent <= 80) return SHARE_FILLS.amber;
   return SHARE_FILLS.red;
 }
 
@@ -203,9 +203,9 @@ function createPanel(index, y, state) {
   return `<rect data-row-panel="${index}" x="${PANEL_X}" y="${y}" width="${PANEL_WIDTH}" height="${PANEL_HEIGHT}" rx="${PANEL_RADIUS}" fill="${PANEL_FILLS[state]}"/>`;
 }
 
-function createBarFill(sharePercent, band, index, y) {
-  const share = Math.max(0, Math.min(100, sharePercent));
-  const width = Number((BAR_WIDTH * share / 100).toFixed(3));
+function createBarFill(planPercent, band, index, y) {
+  const percentage = Math.max(0, Math.min(100, planPercent));
+  const width = Number((BAR_WIDTH * percentage / 100).toFixed(3));
   return `<rect data-row-bar-fill="${index}" x="${ROW_LABEL_X}" y="${y}" width="${width}" height="${BAR_HEIGHT}" fill="${band}"/>`;
 }
 

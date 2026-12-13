@@ -24,11 +24,9 @@ function liveStatus(overrides = {}) {
   };
 }
 
-// The live account of 2026-12-10: 2647.2 + 933.5 + 603.7 + 7.8 = 4192.2 credits
-// consumed across the catalogue, against an allowance of 14000. The pinned
-// rounded shares prove the denominator is every model of the period, not the
-// three displayed rows: the displayed-only sum would give 63.27, not 63.15.
-const PERIOD_TOTAL = 2647.2 + 933.5 + 603.7 + 7.8;
+// The live account of 2026-12-10: 4192.1 credits consumed against an allowance
+// of 14000. Each row's percentage is its credits over the allowance, so the
+// three displayed rows add up to the header's used percentage (rounding aside).
 
 test("takes no settings argument", () => {
   assert.equal(presentUsage.length, 1);
@@ -90,20 +88,22 @@ test("presents the live figures with the frozen shape", () => {
     view.rows.map((row) => row.modelId),
     ["deepseek-v4-pro", "glm5.3-flash", "deepseek-v4-flash"],
   );
-  assert.deepEqual(Object.keys(view.rows[0]), ["modelId", "label", "percent", "credits", "sharePercent"]);
+  assert.deepEqual(Object.keys(view.rows[0]), ["modelId", "label", "percent", "credits", "planPercent"]);
   assert.equal(view.rows[0].label, "deepseek pro");
   assert.equal(view.rows[0].credits, 2647.2);
-  assert.ok(Math.abs(view.rows[0].sharePercent - 2647.2 / PERIOD_TOTAL * 100) < 1e-9);
-  assert.ok(Math.abs(view.rows[1].sharePercent - 933.5 / PERIOD_TOTAL * 100) < 1e-9);
-  assert.ok(Math.abs(view.rows[2].sharePercent - 603.7 / PERIOD_TOTAL * 100) < 1e-9);
-  // The pinned rounded shares from the live response.
-  assert.equal(Math.round(view.rows[0].sharePercent * 100) / 100, 63.15);
-  assert.equal(Math.round(view.rows[1].sharePercent * 100) / 100, 22.27);
-  assert.equal(Math.round(view.rows[2].sharePercent * 100) / 100, 14.4);
-  // The displayed percentage is the rounded share.
+  // The exact plan percentage drives the bar and the colour band.
+  assert.ok(Math.abs(view.rows[0].planPercent - 2647.2 / 14000 * 100) < 1e-9);
+  assert.ok(Math.abs(view.rows[1].planPercent - 933.5 / 14000 * 100) < 1e-9);
+  assert.ok(Math.abs(view.rows[2].planPercent - 603.7 / 14000 * 100) < 1e-9);
+  // The pinned rounded plan percentages from the live response.
+  assert.equal(Math.round(view.rows[0].planPercent * 100) / 100, 18.91);
+  assert.equal(Math.round(view.rows[1].planPercent * 100) / 100, 6.67);
+  assert.equal(Math.round(view.rows[2].planPercent * 100) / 100, 4.31);
+  // The displayed percentage is the rounded plan percentage, so the rows add up
+  // to the header's used percentage.
   assert.deepEqual(
     view.rows.map((row) => row.percent),
-    [63, 22, 14],
+    [19, 7, 4],
   );
 });
 
@@ -174,18 +174,59 @@ test("rounds the header percentage and clamps it to the display range", () => {
   assert.equal(rounding.header, "NaN - 1%");
 });
 
-test("clamps the displayed share percentage to the display range", () => {
-  // 99.9 of a 100-credit period rounds to 100.
+test("renders a freshly renewed period as three green rows that add up to the header", () => {
+  const view = presentUsage(liveStatus({
+    allowance: 14000,
+    used: 2,
+    remaining: 13998,
+    models: [
+      { id: "deepseek-v4-pro", credits: 2 },
+      { id: "glm5.3-flash", credits: 0 },
+      { id: "deepseek-v4-flash", credits: 0 },
+      { id: "glm5.3", credits: 0 },
+    ],
+  }));
+
+  assert.equal(view.state, 1);
+  assert.equal(view.header, "NaN - 0%");
+  assert.equal(view.footer, "RESET DEC 12 - 13998");
+  assert.deepEqual(
+    view.rows.map((row) => row.modelId),
+    ["deepseek-v4-pro", "glm5.3-flash", "deepseek-v4-flash"],
+  );
+  // The zero-credit models keep the three-row layout on a fresh period.
+  assert.deepEqual(view.rows.map((row) => row.credits), [2, 0, 0]);
+  assert.deepEqual(view.rows.map((row) => row.percent), [0, 0, 0]);
+  assert.ok(Math.abs(view.rows[0].planPercent - 2 / 14000 * 100) < 1e-9);
+  assert.equal(view.rows[1].planPercent, 0);
+  assert.equal(view.rows[2].planPercent, 0);
+});
+
+// A model's plan percentage can only reach the display range when its credits
+// approach the whole allowance, and the denominator no longer depends on the
+// period total.
+test("clamps the displayed plan percentage to the display range", () => {
+  // 999.9 of a 1000-credit allowance rounds to 100.
   const dominant = presentUsage(liveStatus({
-    models: [{ id: "m", credits: 99.9 }, { id: "n", credits: 0.1 }],
+    allowance: 1000,
+    models: [{ id: "m", credits: 999.9 }, { id: "n", credits: 0.05 }],
   }));
   assert.equal(dominant.rows[0].percent, 100);
   assert.equal(dominant.rows[1].percent, 0);
 
   const boundary = presentUsage(liveStatus({
-    models: [{ id: "m", credits: 99.95 }, { id: "n", credits: 0.05 }],
+    allowance: 1000,
+    models: [{ id: "m", credits: 999.95 }, { id: "n", credits: 0.05 }],
   }));
   assert.equal(boundary.rows[0].percent, 100);
+});
+
+test("shows only the models the payload carries when there are fewer than three", () => {
+  const view = presentUsage(liveStatus({ models: [{ id: "a", credits: 5 }, { id: "b", credits: 3 }] }));
+  assert.deepEqual(
+    view.rows.map((row) => row.modelId),
+    ["a", "b"],
+  );
 });
 
 test("leaves the header empty when the allowance or used figure is unusable", () => {
@@ -245,7 +286,7 @@ test("leaves the footer empty when no figure is available", () => {
   assert.equal(noFields.footer, "");
 });
 
-test("filters a model without a drawable credit figure before sorting", () => {
+test("filters models without a drawable credit figure before sorting and keeps zero", () => {
   const status = liveStatus({
     models: [
       { id: "zero", credits: 0 },
@@ -264,10 +305,19 @@ test("filters a model without a drawable credit figure before sorting", () => {
     ["glm5.3", "qwen4-max", "kimi-k3.1-pro"],
   );
   assert.equal(view.state, 1);
+  assert.equal(view.rows.map((row) => row.credits).includes(0), false);
 });
 
 test("returns the usage unavailable view when no model is drawable", () => {
-  for (const models of [[], undefined, null, "models", [{ id: "zero", credits: 0 }]]) {
+  for (const models of [
+    [],
+    undefined,
+    null,
+    "models",
+    [{ id: "negative", credits: -1 }],
+    [{ id: "absent", credits: null }],
+    [{ id: "not-a-number", credits: Number.NaN }],
+  ]) {
     const view = presentUsage(liveStatus({ models }));
     assert.deepEqual(view, { state: 3, header: "", rows: [], message: "NO USAGE", footer: "" });
   }

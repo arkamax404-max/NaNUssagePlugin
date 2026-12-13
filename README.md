@@ -1,6 +1,6 @@
 # NaN Usage for Ulanzi D200
 
-Displays the credits your nan.builders subscription has consumed, on a 196×196 D200 key: a header with the percentage of the billing period's credit allowance you have used, the three models that have consumed the most credits in the period with their share percentage, a consumption bar and their credit figures, and the reset day with the credits you have left. A key press refreshes immediately; active configured keys also refresh every five minutes.
+Displays the credits your nan.builders subscription has consumed, on a 196×196 D200 key: a header with the percentage of the billing period's credit allowance you have used, the three models that have consumed the most credits in the period with their share of the plan, a consumption bar and their credit figures, and the reset day with the credits you have left. A key press refreshes immediately; active configured keys also refresh every five minutes.
 
 **Author:** Santiago Pérez
 
@@ -16,9 +16,9 @@ The key requires Ulanzi D200 hardware and Ulanzi Studio 2.1.4 or later. It reads
 
 ## Display
 
-The header shows the percentage of the billing period's credit allowance you have used (`NaN - 30%`). The three models that have consumed the most credits in the period follow, each as the model name with its share of the period's consumption right-aligned on that line (`63%`), a consumption bar sized by that share and the credits it has used underneath (`2647`). The bar and the share use a three-band colour scale: green up to 50%, amber from 51% to 80% and red from 81% to 100%. The last line shows the day the credits reset and the credits you have left (`RESET DEC 12 - 9808`).
+The header shows the percentage of the billing period's credit allowance you have used (`NaN - 30%`). The three models that have consumed the most credits in the period follow, each as the model name with its share of the plan right-aligned on that line (`19%`), a consumption bar sized by that percentage and the credits it has used underneath (`2647`). The three rows are percentages of the plan and add up to the header's figure (rounding aside). The bar and the share use a three-band colour scale: green up to 50%, amber from 51% to 80% and red from 81% to 100%. The last line shows the day the credits reset and the credits you have left (`RESET DEC 12 - 9808`).
 
-The three rows are chosen automatically from the period's consumption: the models with the largest share, in descending order. The Property Inspector only stores the API key.
+The three rows are chosen automatically from the period's consumption: the models with the most credits, in descending order. The Property Inspector only stores the API key.
 
 A warning background is used when 10% or less of the allowance is left. Compact states cover a missing API key, a frozen subscription, an unavailable credit balance, authentication and permission errors, rate limiting, timeout, network failure, malformed responses, and unavailable data. Press the key to retry.
 
